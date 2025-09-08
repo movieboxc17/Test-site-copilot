@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Neon Particle Playground</title>
+  <style>
+    :root{
+      --bg:#0b1020;
+      --panel: rgba(255,255,255,0.06);
+      --accent:#7afcff;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+    html,body{height:100%;margin:0;background:var(--bg);color:#eaf6ff}
+    #app{display:flex;height:100vh;gap:16px;align-items:stretch;padding:18px;box-sizing:border-box}
+    canvas{flex:1;border-radius:12px;box-shadow:0 8px 30px rgba(2,6,23,0.7);background:linear-gradient(180deg,#02040a 0%, rgba(2,6,23,0.2) 100%);display:block}
+    .panel{
+      width:320px;min-width:220px;padding:14px;border-radius:12px;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
+      backdrop-filter: blur(6px);box-shadow:inset 0 1px 0 rgba(255,255,255,0.02), 0 6px 30px rgba(2,6,23,0.6);
+    }
+    h1{margin:0 0 12px;font-size:18px}
+    .row{display:flex;gap:8px;align-items:center;margin:8px 0}
+    label{font-size:13px;opacity:0.9;min-width:80px}
+    input[type=range]{flex:1}
+    .controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+    button{
+      background:var(--panel);color:var(--accent);border:1px solid rgba(122,252,255,0.08);
+      padding:8px 10px;border-radius:8px;font-weight:600;cursor:pointer;
+    }
+    .muted{color:#9fb5c9;font-size:13px}
+    .small{font-size:12px;opacity:0.9}
+    .footer{position:absolute;left:18px;bottom:18px;color:#7fb3c8;font-size:13px}
+    a{color:var(--accent);text-decoration:none}
+    .big-number{font-size:20px;font-weight:700;color:#dffcff}
+    .row-right{margin-left:auto;text-align:right}
+    .sliders{margin-top:6px}
+    .hint{font-size:12px;color:#9fb5c9;margin-top:8px}
+  </style>
+</head>
+<body>
+  <div id="app">
+    <canvas id="c"></canvas>
+
+    <div class="panel" id="panel">
+      <h1>Neon Particle Playground</h1>
+      <div class="muted small">Move the mouse to flow particles. Click to burst. Try the controls below.</div>
+
+      <div class="row">
+        <label>Particles</label>
+        <div class="row-right big-number" id="countLabel">350</div>
+      </div>
+      <div class="sliders">
+        <input id="count" type="range" min="50" max="2000" value="350">
+      </div>
+
+      <div class="row">
+        <label>Speed</label>
+        <div class="row-right" id="speedLabel">1.0x</div>
+      </div>
+      <div class="sliders">
+        <input id="speed" type="range" min="0" max="300" value="100">
+      </div>
+
+      <div class="row">
+        <label>Color</label>
+        <input id="color" type="color" value="#7afcff" style="margin-left:auto">
+      </div>
+
+      <div class="row">
+        <label>Trail</label>
+        <select id="trail" style="margin-left:auto">
+          <option value="0.12">Long</option>
+          <option value="0.22">Medium</option>
+          <option value="0.34">Short</option>
+          <option value="1">None</option>
+        </select>
+      </div>
+
+      <div class="row">
+        <label>Blend</label>
+        <select id="blend" style="margin-left:auto">
+          <option value="lighter">Additive</option>
+          <option value="screen">Screen</option>
+          <option value="overlay">Overlay</option>
+          <option value="normal">Normal</option>
+        </select>
+      </div>
+
+      <div class="row">
+        <label>Gravity</label>
+        <input id="gravity" type="range" min="-0.5" max="0.5" step="0.01" value="0.0" style="flex:1">
+      </div>
+
+      <div class="controls">
+        <button id="clear">Clear</button>
+        <button id="shuffle">Randomize</button>
+        <button id="screenshot">Save PNG</button>
+        <button id="pause">Pause</button>
+      </div>
+
+      <div class="hint">Tip: Hold Space to slow motion. Use mouse wheel to zoom (visual only).</div>
+      <div style="height:10px"></div>
+      <div class="muted small">Built with canvas • Responsive • No libraries</div>
+    </div>
+  </div>
+
+  <script>
+    // Neon Particle Playground - standalone single-file demo
+    (function(){
+      const canvas = document.getElementById('c');
+      const ctx = canvas.getContext('2d', { alpha: true });
+      let W = canvas.width = innerWidth - 360;
+      let H = canvas.height = innerHeight - 36;
+      const panelWidth = 320 + 18; // used for resizing
+      const DPR = Math.min(2, devicePixelRatio || 1);
+
+      const cfg = {
+        count: 350,
+        speedFactor: 1.0,
+        color: '#7afcff',
+        trail: 0.22,
+        blend: 'lighter',
+        gravity: 0.0,
+        paused: false,
+        timeScale: 1,
+      };
+
+      // UI bindings
+      const el = id => document.getElementById(id);
+      el('count').addEventListener('input', e => { cfg.count = +e.target.value; el('countLabel').textContent = cfg.count; adjustParticles(); });
+      el('speed').addEventListener('input', e => { cfg.speedFactor = e.target.value/100; el('speedLabel').textContent = cfg.speed.value/100 + 'x'; });
+      el('color').addEventListener('input', e => { cfg.color = e.target.value; });
+      el('trail').addEventListener('change', e => cfg.trail = +e.target.value);
+      el('blend').addEventListener('change', e => cfg.blend = e.target.value);
+      el('gravity').addEventListener('input', e => cfg.gravity = +e.target.value);
+      el('clear').addEventListener('click', clearParticles);
+      el('shuffle').addEventListener('click', randomize);
+      el('screenshot').addEventListener('click', savePNG);
+      el('pause').addEventListener('click', () => { cfg.paused = !cfg.paused; el('pause').textContent = cfg.paused ? 'Resume' : 'Pause'; });
+
+      // Resize handling
+      function resize(){
+        W = canvas.width = Math.max(200, innerWidth - panelWidth) * DPR;
+        H = canvas.height = (innerHeight - 36) * DPR;
+        canvas.style.width = Math.max(200, innerWidth - panelWidth) + 'px';
+        canvas.style.height = (innerHeight - 36) + 'px';
+        ctx.setTransform(1,0,0,1,0,0);
+        ctx.scale(DPR, DPR);
+      }
+      addEventListener('resize', resize);
+      resize();
+
+      // Mouse
+      const mouse = { x: W/2, y: H/2, vx:0, vy:0, down:false };
+      canvas.addEventListener('mousemove', e => {
+        const r = canvas.getBoundingClientRect();
+        const nx = (e.clientX - r.left);
+        const ny = (e.clientY - r.top);
+        mouse.vx = nx - mouse.x; mouse.vy = ny - mouse.y;
+        mouse.x = nx; mouse.y = ny;
+      });
+      canvas.addEventListener('mousedown', e => { mouse.down = true; burst(mouse.x, mouse.y); });
+      window.addEventListener('mouseup', e => { mouse.down = false; });
+      window.addEventListener('keydown', e => { if (e.code === 'Space') cfg.timeScale = 0.18; });
+      window.addEventListener('keyup', e => { if (e.code === 'Space') cfg.timeScale = 1; });
+      canvas.addEventListener('wheel', e => {
+        // subtle visual zoom effect by changing global alpha trail, not zooming canvas
+        e.preventDefault();
+        const val = Math.min(1, Math.max(0.02, cfg.trail + (e.deltaY > 0 ? 0.03 : -0.03)));
+        cfg.trail = val;
+        el('trail').value = val;
+      }, { passive:false });
+
+      // Particles
+      let particles = [];
+      function Particle(x,y){
+        this.reset(x,y);
+      }
+      Particle.prototype.reset = function(x,y){
+        this.x = x !== undefined ? x : Math.random() * (canvas.width/DPR);
+        this.y = y !== undefined ? y : Math.random() * (canvas.height/DPR);
+        const ang = Math.random() * Math.PI * 2;
+        const sp = 0.2 + Math.random() * 2.6;
+        this.vx = Math.cos(ang) * sp;
+        this.vy = Math.sin(ang) * sp;
+        this.life = 50 + Math.random()*260;
+        this.size = 0.8 + Math.random()*3.6;
+        this.h = Math.random()*360;
+        this.alpha = 0.8 + Math.random()*0.4;
+      };
+      Particle.prototype.step = function(dt){
+        // movement influenced by mouse
+        const mx = mouse.x, my = mouse.y;
+        const dx = mx - this.x, dy = my - this.y;
+        const d2 = dx*dx + dy*dy;
+        // attraction/repel based on distance
+        if(d2 < 20000){
+          const inv = 1/Math.sqrt(d2||1);
+          const force = (200 / (50 + Math.sqrt(d2))) * (mouse.down ? -1.6 : 1.0);
+          this.vx += dx * inv * force * 0.002 * cfg.speedFactor;
+          this.vy += dy * inv * force * 0.002 * cfg.speedFactor;
+        }
+        // gravity
+        this.vy += cfg.gravity * 0.02 * dt;
+
+        // subtle wandering
+        this.vx += (Math.sin(this.x*0.01 + this.y*0.01 + Date.now()*0.0005) ) * 0.002 * cfg.speedFactor;
+        this.vy += (Math.cos(this.y*0.01 + Date.now()*0.0007) ) * 0.002 * cfg.speedFactor;
+
+        this.x += this.vx * dt * cfg.timeScale;
+        this.y += this.vy * dt * cfg.timeScale;
+
+        // wrap edges
+        if(this.x < -50) this.x = canvas.width/DPR + 50;
+        if(this.x > canvas.width/DPR + 50) this.x = -50;
+        if(this.y < -50) this.y = canvas.height/DPR + 50;
+        if(this.y > canvas.height/DPR + 50) this.y = -50;
+
+        this.life--;
+        if(this.life <= 0) this.reset();
+      };
+
+      function adjustParticles(){
+        const target = cfg.count;
+        while(particles.length < target) particles.push(new Particle(Math.random()*W/DPR, Math.random()*H/DPR));
+        while(particles.length > target) particles.pop();
+      }
+
+      function clearParticles(){
+        ctx.clearRect(0,0,canvas.width,canvas.height);
+        particles = [];
+        adjustParticles();
+      }
+
+      function randomize(){
+        for(let p of particles){
+          p.reset(Math.random()*W/DPR, Math.random()*H/DPR);
+        }
+      }
+
+      function burst(x,y){
+        // create a flash of particles outward
+        for(let i=0;i<20;i++){
+          const p = new Particle(x + (Math.random()*40-20), y + (Math.random()*40-20));
+          const ang = Math.random() * Math.PI*2;
+          const sp = 2 + Math.random()*6;
+          p.vx = Math.cos(ang) * sp;
+          p.vy = Math.sin(ang) * sp;
+          p.life = 60 + Math.random()*80;
+          particles.push(p);
+        }
+        // trim to max
+        while(particles.length > Math.max(cfg.count, 2000)) particles.shift();
+      }
+
+      function savePNG(){
+        // temporarily draw with white background for PNG (optional)
+        const dataURL = canvas.toDataURL('image/png');
+        const a = document.createElement('a');
+        a.href = dataURL;
+        a.download = 'neon-playground.png';
+        a.click();
+      }
+
+      // init
+      for(let i=0;i<cfg.count;i++) particles.push(new Particle(Math.random()*W/DPR, Math.random()*H/DPR));
+      el('countLabel').textContent = cfg.count;
+
+      // animation
+      let last = performance.now();
+      function loop(now){
+        const dt = Math.min(60, now - last) / 16.666; // normalized to ~60fps
+        last = now;
+        if(!cfg.paused){
+          // draw trail background (alpha set by cfg.trail)
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.fillStyle = `rgba(2,6,16,${cfg.trail})`;
+          ctx.fillRect(0,0,canvas.width,canvas.height);
+
+          // particles
+          ctx.globalCompositeOperation = cfg.blend;
+          for(let p of particles){
+            p.step(dt);
+            drawParticle(p);
+          }
+
+          // subtle glow at mouse
+          if(mouse.x && mouse.y){
+            const rad = 60;
+            const g = ctx.createRadialGradient(mouse.x, mouse.y, 0, mouse.x, mouse.y, rad);
+            g.addColorStop(0, hexToRgba(cfg.color, 0.18));
+            g.addColorStop(1, hexToRgba(cfg.color, 0));
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(mouse.x, mouse.y, rad, 0, Math.PI*2);
+            ctx.fill();
+          }
+        }
+        requestAnimationFrame(loop);
+      }
+
+      function drawParticle(p){
+        const x = p.x, y = p.y;
+        ctx.beginPath();
+        const s = Math.max(0.6, p.size * (0.6 + Math.abs(p.vx*0.3) + Math.abs(p.vy*0.3)));
+        // bright core
+        ctx.fillStyle = hexToRgba(cfg.color, Math.min(1, p.alpha));
+        ctx.arc(x, y, s, 0, Math.PI*2);
+        ctx.fill();
+
+        // outer glow
+        const g = ctx.createRadialGradient(x, y, 0, x, y, s*6);
+        g.addColorStop(0, hexToRgba(cfg.color, Math.min(0.9, p.alpha*0.6)));
+        g.addColorStop(0.4, hexToRgba(cfg.color, 0.18));
+        g.addColorStop(1, hexToRgba(cfg.color, 0));
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x, y, s*6, 0, Math.PI*2);
+        ctx.fill();
+      }
+
+      function hexToRgba(hex, a){
+        const c = hex.replace('#','');
+        const bigint = parseInt(c,16);
+        const r = (bigint >> 16) & 255;
+        const g = (bigint >> 8) & 255;
+        const b = bigint & 255;
+        return `rgba(${r},${g},${b},${a})`;
+      }
+
+      // warm-up small burst
+      for(let i=0;i<10;i++) burst(Math.random()*W/DPR, Math.random()*H/DPR);
+
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
